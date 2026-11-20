@@ -42,6 +42,42 @@
         }
       }
     };
+	
+	async function savePdfWithDirectoryPicker(pdfBlob, defaultFilename) {
+  try {
+    if ('showSaveFilePicker' in window) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: defaultFilename,
+        types: [
+          {
+            description: 'PDF Document',
+            accept: { 'application/pdf': ['.pdf'] }
+          }
+        ]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(pdfBlob);
+      await writable.close();
+      if (typeof showToast === 'function') {
+        showToast(`File ${handle.name} berhasil disimpan ke folder pilihan!`);
+      }
+      return;
+    }
+  } catch (err) {
+    // Jika user menekan tombol Cancel di dialog folder, hentikan proses tanpa error
+    if (err && err.name === 'AbortError') return;
+  }
+
+  // Fallback otomatis untuk browser mobile / yang tidak mendukung showSaveFilePicker
+  const url = URL.createObjectURL(pdfBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = defaultFilename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
   </script>
   <style>
     ::-webkit-scrollbar {
@@ -675,7 +711,7 @@
   <div id="modal-new-studio" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
     <div class="bg-mcr-card border border-mcr-border rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
       <div class="flex items-center justify-between pb-3 border-b border-mcr-border">
-        <h3 id="modal-studio-title" class="text-base font-bold text-white">Input Monitoring Rutin Alat Stay Studio & MCR</h3>
+        <h3 id="modal-studio-title" class="text-base font-bold text-white">Input Monitoring Rutin Alat Stay Studio</h3>
         <button onclick="closeModal('modal-new-studio')" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-mcr-elevated">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -1848,7 +1884,7 @@
     function openNewStudioModal() {
       document.getElementById('form-new-studio').reset();
       document.getElementById('st-edit-id').value = '';
-      document.getElementById('modal-studio-title').textContent = 'Input Monitoring Rutin Alat Stay Studio & MCR';
+      document.getElementById('modal-studio-title').textContent = 'Input Monitoring Rutin Alat Stay Studio';
       document.getElementById('btn-submit-studio').textContent = 'Simpan Hasil Monitoring';
       document.getElementById('st-inspector').value = 'Surya Ardiansyah';
       clearDraftPhoto('st');
@@ -2165,11 +2201,44 @@
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
       };
 
-      html2pdf().set(opt).from(clone).save().then(() => {
+      html2pdf().set(opt).from(clone).outputPdf('blob').then(async (pdfBlob) => {
         document.body.removeChild(clone);
+
+        // Dialog Save As Native untuk memilih folder penyimpanan (Chrome / Edge Desktop)
+        if ('showSaveFilePicker' in window) {
+          try {
+            const fileHandle = await window.showSaveFilePicker({
+              suggestedName: filename,
+              types: [
+                {
+                  description: 'PDF Document (*.pdf)',
+                  accept: { 'application/pdf': ['.pdf'] }
+                }
+              ]
+            });
+            const writable = await fileHandle.createWritable();
+            await writable.write(pdfBlob);
+            await writable.close();
+            showToast(`Berhasil menyimpan ${fileHandle.name} ke folder pilihan!`);
+            return;
+          } catch (err) {
+            // Jika user membatalkan pemilihan folder (Cancel), hentikan proses tanpa mengunduh otomatis
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+
+        // Fallback otomatis jika dibuka dari HP / browser yang belum mendukung showSaveFilePicker
+        const url = URL.createObjectURL(pdfBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
         showToast(`Berhasil mengunduh ${filename}!`);
       }).catch(() => {
-        document.body.removeChild(clone);
+        if (clone.parentNode) document.body.removeChild(clone);
         showToast('Gagal membuat file PDF.', 'error');
       });
     }
