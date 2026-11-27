@@ -489,9 +489,9 @@
         <div>
           <h2 class="text-sm font-bold text-white flex items-center gap-2">
             <i class="fa-solid fa-satellite-dish text-cyan-400"></i>
-            <span>Monitoring Rutin Perangkat Terpasang (Stay Studio & MCR)</span>
+            <span>Monitoring Rutin Perangkat Terpasang (Stay Studio)</span>
           </h2>
-          <p class="text-xs text-zinc-400">Pengecekan berkala perangkat yang terpasang permanen di Studio, MCR, dan Ruang Server.</p>
+          <p class="text-xs text-zinc-400">Pengecekan berkala perangkat yang terpasang permanen di Studio dan Ruang Server.</p>
         </div>
         <div class="flex items-center gap-2">
           <select id="filter-studio-health" onchange="renderStudioMonitoringTable()" class="px-3 py-1.5 rounded-xl bg-mcr-panel border border-mcr-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
@@ -815,8 +815,8 @@
         </button>
       </div>
 
-      <div class="overflow-auto flex-1 bg-zinc-900/80 p-4 rounded-xl flex justify-center">
-        <div id="ba-print-sheet" class="bg-white text-zinc-900 p-8 shadow-xl" style="width: 794px; min-height: 1050px; box-sizing: border-box;"></div>
+      <div class="overflow-auto flex-1 bg-zinc-900/80 p-4 rounded-xl flex justify-center items-start">
+        <div id="ba-print-sheet" class="bg-white text-zinc-900 p-8 shadow-xl self-start" style="width: 794px; min-height: 1050px; height: fit-content; box-sizing: border-box;"></div>
       </div>
 
       <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-mcr-border shrink-0">
@@ -839,8 +839,8 @@
         </button>
       </div>
 
-      <div class="overflow-auto flex-1 bg-zinc-900/80 p-4 rounded-xl flex justify-center">
-        <div id="monthly-print-sheet" class="bg-white text-zinc-900 p-8 shadow-xl" style="width: 794px; min-height: 1050px; box-sizing: border-box;"></div>
+      <div class="overflow-auto flex-1 bg-zinc-900/80 p-4 rounded-xl flex justify-center items-start">
+        <div id="monthly-print-sheet" class="bg-white text-zinc-900 p-8 shadow-xl self-start" style="width: 794px; min-height: 1050px; height: fit-content; box-sizing: border-box;"></div>
       </div>
 
       <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-mcr-border shrink-0">
@@ -1915,7 +1915,10 @@
       const container = document.getElementById('studio-params-container');
       container.innerHTML = '';
       if (Array.isArray(s.params) && s.params.length > 0) {
-        s.params.forEach(p => addStudioParamRow(p.name, p.value));
+        s.params.forEach(p => {
+          const cleanName = (p.name && p.name.trim().toLowerCase() !== 'parameter') ? p.name.trim() : '';
+          addStudioParamRow(cleanName, p.value);
+        });
       } else {
         addStudioParamRow('', '');
       }
@@ -1968,7 +1971,7 @@
       document.querySelectorAll('.studio-param-row').forEach(row => {
         const name = row.querySelector('.st-param-name').value.trim();
         const value = row.querySelector('.st-param-val').value.trim();
-        if (name || value) params.push({ name: name || 'Parameter', value: value || '-' });
+        if (name || value) params.push({ name: name, value: value || '-' });
       });
 
       const rawStudioDate = document.getElementById('st-checked-at')?.value;
@@ -2166,45 +2169,119 @@
       );
     }
 
-    // ==================== CLEAN A4 PDF GENERATOR (NO LEFT CLIPPING) ====================
-    function exportCleanA4Pdf(sourceElementId, filename) {
+    // ==================== CLEAN A4 PDF GENERATOR (PRESISI KANAN-KIRI & ANTI TERBELAH) ====================
+    async function exportCleanA4Pdf(sourceElementId, filename) {
       const sourceEl = document.getElementById(sourceElementId);
       if (!sourceEl) return;
 
       showToast('Menyiapkan dokumen PDF A4...', 'info');
 
+      const prevScrollX = window.scrollX;
+      const prevScrollY = window.scrollY;
+      window.scrollTo(0, 0);
+
+      // Lebar 750px + margin kiri/kanan 6mm (total ~210mm A4) agar sisi kanan & kiri utuh 100%
+      const TARGET_WIDTH = 750;
+
+      const wrapper = document.createElement('div');
+      wrapper.style.position = 'absolute';
+      wrapper.style.left = '0px';
+      wrapper.style.top = '0px';
+      wrapper.style.width = `${TARGET_WIDTH}px`;
+      wrapper.style.zIndex = '999999';
+      wrapper.style.background = '#ffffff';
+      wrapper.style.pointerEvents = 'none';
+
       const clone = sourceEl.cloneNode(true);
-      clone.style.position = 'fixed';
+      clone.style.position = 'relative';
       clone.style.left = '0px';
       clone.style.top = '0px';
-      clone.style.width = '794px';
+      clone.style.width = `${TARGET_WIDTH}px`;
+      clone.style.minHeight = '1040px';
+      clone.style.height = 'auto';
+      clone.style.maxHeight = 'none';
+      clone.style.overflow = 'visible';
       clone.style.margin = '0';
+      clone.style.padding = '20px 24px';
       clone.style.boxSizing = 'border-box';
-      clone.style.zIndex = '-9999';
+      clone.style.boxShadow = 'none';
       clone.style.background = '#ffffff';
-      document.body.appendChild(clone);
+
+      // Pastikan tabel tidak melebar melebihi 100% container
+      clone.querySelectorAll('table').forEach(tbl => {
+        tbl.style.width = '100%';
+        tbl.style.tableLayout = 'fixed';
+        tbl.style.wordWrap = 'break-word';
+      });
+
+      // Cegah baris tabel, blok foto, dan area tanda tangan terbelah dua antar halaman A4
+      clone.querySelectorAll('tr').forEach(tr => {
+        tr.style.pageBreakInside = 'avoid';
+        tr.style.breakInside = 'avoid';
+      });
+
+      clone.querySelectorAll('img').forEach(img => {
+        img.style.maxWidth = '100%';
+        img.style.maxHeight = '260px';
+        img.style.objectFit = 'contain';
+        img.style.pageBreakInside = 'avoid';
+        img.style.breakInside = 'avoid';
+
+        // Bungkus judul seksi foto + kotak foto agar pindah utuh ke halaman baru jika sisa ruang tidak cukup
+        const photoCard = img.closest('div');
+        if (photoCard && photoCard !== clone) {
+          photoCard.style.pageBreakInside = 'avoid';
+          photoCard.style.breakInside = 'avoid';
+          if (photoCard.parentElement && photoCard.parentElement !== clone) {
+            photoCard.parentElement.style.pageBreakInside = 'avoid';
+            photoCard.parentElement.style.breakInside = 'avoid';
+          }
+        }
+      });
+
+      // Kunci blok tanda tangan bagian bawah agar utuh satu kesatuan
+      const lastBlock = clone.lastElementChild;
+      if (lastBlock) {
+        lastBlock.style.pageBreakInside = 'avoid';
+        lastBlock.style.breakInside = 'avoid';
+      }
+
+      wrapper.appendChild(clone);
+      document.body.appendChild(wrapper);
+
+      // Tunggu seluruh gambar selesai dimuat sebelum di-render
+      const imgs = Array.from(clone.querySelectorAll('img'));
+      await Promise.all(imgs.map(img => {
+        if (img.complete) return Promise.resolve();
+        return new Promise(res => { img.onload = res; img.onerror = res; });
+      }));
+
+      await new Promise(res => requestAnimationFrame(() => setTimeout(res, 80)));
 
       const opt = {
-        margin: [8, 8, 8, 8],
+        margin: [8, 6, 8, 6],
         filename: filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: 0.96 },
         html2canvas: {
           scale: 2,
           useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
           x: 0,
           y: 0,
-          width: 794,
+          width: TARGET_WIDTH,
+          windowWidth: TARGET_WIDTH,
           scrollX: 0,
-          scrollY: 0,
-          windowWidth: 794
+          scrollY: 0
         },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
       };
 
       html2pdf().set(opt).from(clone).outputPdf('blob').then(async (pdfBlob) => {
-        document.body.removeChild(clone);
+        if (wrapper.parentNode) document.body.removeChild(wrapper);
+        window.scrollTo(prevScrollX, prevScrollY);
 
-        // Dialog Save As Native untuk memilih folder penyimpanan (Chrome / Edge Desktop)
         if ('showSaveFilePicker' in window) {
           try {
             const fileHandle = await window.showSaveFilePicker({
@@ -2222,12 +2299,10 @@
             showToast(`Berhasil menyimpan ${fileHandle.name} ke folder pilihan!`);
             return;
           } catch (err) {
-            // Jika user membatalkan pemilihan folder (Cancel), hentikan proses tanpa mengunduh otomatis
             if (err && err.name === 'AbortError') return;
           }
         }
 
-        // Fallback otomatis jika dibuka dari HP / browser yang belum mendukung showSaveFilePicker
         const url = URL.createObjectURL(pdfBlob);
         const a = document.createElement('a');
         a.href = url;
@@ -2238,7 +2313,8 @@
         setTimeout(() => URL.revokeObjectURL(url), 5000);
         showToast(`Berhasil mengunduh ${filename}!`);
       }).catch(() => {
-        if (clone.parentNode) document.body.removeChild(clone);
+        if (wrapper.parentNode) document.body.removeChild(wrapper);
+        window.scrollTo(prevScrollX, prevScrollY);
         showToast('Gagal membuat file PDF.', 'error');
       });
     }
@@ -2334,7 +2410,7 @@
       document.getElementById('ba-print-sheet').innerHTML = `
         <div style="border-bottom: 2px solid #18181b; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-start;">
           <div>
-            <h1 style="font-size: 17px; font-weight: 800; margin: 0;">LEMBAR HASIL MONITORING PERANGKAT STAY STUDIO &amp; MCR</h1>
+            <h1 style="font-size: 17px; font-weight: 800; margin: 0;">LEMBAR HASIL MONITORING PERANGKAT STAY STUDIO &amp; DATA CENTER</h1>
             <p style="font-size: 11px; font-weight: 700; color: #27272a; margin: 3px 0 0 0;">DIVISI CREW IT BROADCAST 3TV — TECHNICAL &amp; INFRASTRUCTURE</p>
             <p style="font-size: 10px; color: #52525b; margin: 2px 0 0 0;">Broadcast Engineering Laboratory</p>
           </div>
@@ -2374,12 +2450,15 @@
             </tr>
           </thead>
           <tbody>
-            ${(s.params || []).map(p => `
-              <tr>
-                <td style="border: 1px solid #d4d4d8; padding: 7px 10px; font-weight: 600;">${p.name}</td>
-                <td style="border: 1px solid #d4d4d8; padding: 7px 10px; font-family: monospace;">${p.value}</td>
-              </tr>
-            `).join('')}
+            ${(s.params || []).map(p => {
+              const labelName = (p.name && p.name.trim().toLowerCase() !== 'parameter') ? p.name.trim() : '';
+              return `
+                <tr>
+                  <td style="border: 1px solid #d4d4d8; padding: 7px 10px; font-weight: 600;">${labelName}</td>
+                  <td style="border: 1px solid #d4d4d8; padding: 7px 10px; font-family: monospace;">${p.value}</td>
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
 
@@ -2457,7 +2536,10 @@
                   <td style="border: 1px solid #d4d4d8; padding: 6px 7px; font-size: 9px; color: #3f3f46;">${(s.checkedAt || '-').replace(/\s*\(Diedit\)\s*/i, '')}</td>
                   <td style="border: 1px solid #d4d4d8; padding: 6px 7px;"><strong>${s.assetCode} — ${s.assetName}</strong><br/><span style="font-family: monospace; color: #52525b;">IP: ${s.ip}</span></td>
                   <td style="border: 1px solid #d4d4d8; padding: 6px 7px;">${s.location}</td>
-                  <td style="border: 1px solid #d4d4d8; padding: 6px 7px;">${(s.params || []).map(p => `${p.name}: ${p.value}`).join('; ')}</td>
+                  <td style="border: 1px solid #d4d4d8; padding: 6px 7px;">${(s.params || []).map(p => {
+                    const labelName = (p.name && p.name.trim().toLowerCase() !== 'parameter') ? p.name.trim() : '';
+                    return labelName ? `${labelName}: ${p.value}` : `${p.value}`;
+                  }).join('; ')}</td>
                   <td style="border: 1px solid #d4d4d8; padding: 6px 7px; font-weight: 700;">${s.health}</td>
                   <td style="border: 1px solid #d4d4d8; padding: 6px 7px;">${s.inspector}</td>
                 </tr>
