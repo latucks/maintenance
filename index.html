@@ -2749,7 +2749,8 @@
     function refreshP2pShareOutput() {
       const scope = document.getElementById('p2p-share-scope').value;
       const packet = encodeSyncPacket(scope);
-      const qrString = buildShareableQrPayload(packet.code);
+      const isPublicHttps = window.location.protocol === 'https:';
+      const qrString = isPublicHttps ? buildShareableQrPayload(packet.code) : packet.code;
 
       document.getElementById('p2p-sync-code-output').value = packet.code;
       document.getElementById('p2p-packet-stats').textContent = `${packet.ticketCount} tiket • ${packet.studioCount} studio (${qrString.length} kar.)`;
@@ -2767,19 +2768,91 @@
       try {
         new QRCode(qrBox, {
           text: qrString,
-          width: 196,
-          height: 196,
-          colorDark: '#09090b',
+          width: 256,
+          height: 256,
+          colorDark: '#000000',
           colorLight: '#ffffff',
           correctLevel: QRCode.CorrectLevel.L
         });
-        caption.textContent = qrString.startsWith('http') ? 'SCAN KAMERA HP (AUTO-OPEN LINK)' : 'SCAN VIA KAMERA APLIKASI';
+        caption.textContent = qrString.startsWith('http')
+          ? 'SCAN KAMERA HP (AUTO-OPEN LINK)'
+          : 'SCAN VIA KAMERA APLIKASI (TAB TERIMA)';
       } catch (err) {
         qrBox.innerHTML = `<p class="text-xs text-zinc-600 p-4">Gunakan tombol Salin Kode di samping.</p>`;
       }
     }
+	
+	let p2pScannerStream = null;
+    let p2pScanRaf = null;
 
-    function copyP2pSyncCode() {
+    async function startInAppQrScanner(targetBoxId, inputTextareaId, onAutoMergeCallback) {
+      const box = document.getElementById(targetBoxId);
+      const textarea = document.getElementById(inputTextareaId);
+      if (!box) return;
+
+      stopInAppQrScanner();
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="relative rounded-xl overflow-hidden border border-emerald-500/40 bg-black">
+          <video id="p2p-qr-video" autoplay playsinline muted class="w-full max-h-64 object-cover"></video>
+          <div class="absolute inset-0 border-2 border-emerald-400/60 pointer-events-none m-8 rounded-lg"></div>
+          <button type="button" onclick="stopInAppQrScanner('${targetBoxId}')" class="absolute top-2 right-2 px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold">Tutup Kamera</button>
+        </div>
+        <p class="text-[11px] text-zinc-400 mt-1.5 text-center">Arahkan kamera HP ke QR Code di layar PC/HP lain...</p>
+      `;
+
+      try {
+        p2pScannerStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+        const video = document.getElementById('p2p-qr-video');
+        video.srcObject = p2pScannerStream;
+        await video.play();
+
+        if ('BarcodeDetector' in window) {
+          const detector = new BarcodeDetector({ formats: ['qr_code'] });
+          const scanLoop = async () => {
+            if (!p2pScannerStream) return;
+            try {
+              const barcodes = await detector.detect(video);
+              if (barcodes && barcodes.length > 0) {
+                const rawVal = barcodes[0].rawValue;
+                stopInAppQrScanner(targetBoxId);
+                if (textarea) textarea.value = rawVal;
+                showToast('QR Code berhasil dipindai!');
+                if (typeof onAutoMergeCallback === 'function') onAutoMergeCallback();
+                return;
+              }
+            } catch (_) {}
+            p2pScanRaf = requestAnimationFrame(scanLoop);
+          };
+          p2pScanRaf = requestAnimationFrame(scanLoop);
+        } else {
+          showToast('Browser tidak mendukung BarcodeDetector, gunakan kamera bawaan HP atau tempel kode manual.', 'info');
+        }
+      } catch (err) {
+        stopInAppQrScanner(targetBoxId);
+        showToast('Gagal mengakses kamera HP. Pastikan izin kamera aktif & dibuka via HTTPS.', 'error');
+      }
+    }
+
+    function stopInAppQrScanner(targetBoxId) {
+      if (p2pScanRaf) cancelAnimationFrame(p2pScanRaf);
+      p2pScanRaf = null;
+      if (p2pScannerStream) {
+        p2pScannerStream.getTracks().forEach(t => t.stop());
+        p2pScannerStream = null;
+      }
+      if (targetBoxId) {
+        const box = document.getElementById(targetBoxId);
+        if (box) {
+          box.classList.add('hidden');
+          box.innerHTML = '';
+        }
+      }
+    }
+	
+	function copyP2pSyncCode() {
       const ta = document.getElementById('p2p-sync-code-output');
       ta.select();
       document.execCommand('copy');
